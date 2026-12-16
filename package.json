@@ -1,0 +1,29 @@
+{
+  "name": "racelab",
+  "version": "0.1.0",
+  "description": "A/B testing rig and dashboard for coding agents: same prompt, different models, head-to-head. Built for Fireworks Nexus.",
+  "type": "module",
+  "bin": {
+    "racelab": "bin/racelab.mjs"
+  },
+  "scripts": {
+    "start": "node bin/racelab.mjs serve",
+    "run": "node bin/racelab.mjs run",
+    "list": "node bin/racelab.mjs list"
+  },
+  "keywords": [
+    "llm",
+    "benchmark",
+    "a-b-testing",
+    "coding-agents",
+    "claude-code",
+    "fireworks",
+    "nexus",
+    "dashboard"
+  ],
+  "author": "Jason Koo",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

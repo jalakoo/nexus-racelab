@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaceLab — model A/B races</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --plane: #0b0b0b;
+    --surface: #191919;
+    --surface-2: #202020;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --ink-3: #6f6f6f;
+    --grid: #303030;
+    --baseline: #474747;
+    --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+    --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--plane); color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 22px; border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; background: var(--plane); z-index: 20;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand h1 { font-size: 17px; margin: 0; letter-spacing: 0.2px; font-weight: 650; }
+  .brand .tag { color: var(--ink-2); font-size: 12.5px; }
+  .layout { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 53px); }
+  aside { border-right: 1px solid var(--border); padding: 16px 14px; overflow-y: auto; max-height: calc(100vh - 53px); position: sticky; top: 53px; }
+  main { padding: 22px 26px 60px; max-width: 1180px; min-width: 0; }
+
+  .side-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--ink-3); margin: 18px 4px 7px; }
+  .side-item {
+    display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
+    border-radius: 8px; padding: 8px 10px; color: var(--ink); cursor: pointer; font: inherit; margin-bottom: 3px;
+  }
+  .side-item:hover { background: var(--surface); }
+  .side-item.current { background: var(--surface); border-color: var(--border); }
+  .side-item .n { font-weight: 570; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-item .m { color: var(--ink-2); font-size: 12px; display: flex; gap: 8px; margin-top: 1px; }
+  .side-item .m .live { color: var(--warning); }
+
+  button.btn {
+    background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 14px; font: inherit; cursor: pointer;
+  }
+  button.btn:hover { background: var(--surface-2); }
+  button.btn.primary { background: var(--s1); border-color: transparent; color: #fff; font-weight: 600; }
+  button.btn.primary:hover { background: #4a9df2; }
+  button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.btn.small { padding: 3px 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+  .card h2 .sub { color: var(--ink-2); font-weight: 400; font-size: 12.5px; margin-left: 8px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 12px; }
+  .tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .tile .foot { color: var(--ink-2); font-size: 12px; margin-top: 3px; }
+
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { color: var(--ink-2); text-align: left; font-weight: 500; padding: 6px 10px; border-bottom: 1px solid var(--baseline); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: rgba(255,255,255,0.025); }
+  .arm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; border: 1px solid var(--border); color: var(--ink-2); }
+  .chip.ok { color: var(--good); border-color: rgba(10,172,35,0.4); }
+  .chip.fail { color: var(--critical); border-color: rgba(220,60,61,0.4); }
+  .chip.run { color: var(--warning); border-color: rgba(251,179,21,0.4); }
+  .chip.model { font-family: var(--mono); font-size: 11px; }
+
+  /* --- horizontal bar chart --- */
+  .hbar-chart .row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 12px; padding: 5px 0; }
+  .hbar-chart .rowlabel { text-align: right; color: var(--ink); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hbar-chart .rowlabel .sub { display: block; color: var(--ink-3); font-size: 11px; }
+  .hbar-chart .track { position: relative; height: 18px; margin-right: 78px; }
+  .hbar-chart .bar {
+    position: absolute; left: 0; top: 0; height: 18px; min-width: 2px;
+    border-radius: 0 4px 4px 0; background: var(--bar-color);
+  }
+  .hbar-chart .bar.zero { border-radius: 0; }
+  .hbar-chart .val { position: absolute; left: calc(var(--w) + 8px); top: 0; font-size: 12.5px; line-height: 18px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbar-chart .row:hover .bar { filter: brightness(1.15); }
+  .chart-note { color: var(--ink-3); font-size: 11.5px; margin-top: 6px; }
+
+  /* --- race (live) view --- */
+  .race-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .lane { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .lane.running { border-color: rgba(251,179,21,0.45); }
+  .lane.done { border-color: rgba(10,172,35,0.35); }
+  .lane.error, .lane.timeout { border-color: rgba(220,60,61,0.45); }
+  .lane .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .lane .name { font-weight: 600; }
+  .lane .clock { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lane .model { color: var(--ink-2); font-family: var(--mono); font-size: 12px; margin-top: 2px; }
+  .lane .activity { color: var(--ink-2); font-size: 12.5px; margin-top: 10px; min-height: 34px; word-break: break-word; }
+  .lane .meta { display: flex; gap: 14px; color: var(--ink-3); font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .spinner { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--ink-3); border-top-color: var(--warning); border-radius: 50%; animation: spin 0.9s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* --- builder form --- */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  .form-grid .wide { grid-column: 1 / -1; }
+  label.f { display: block; color: var(--ink-2); font-size: 12px; margin-bottom: 4px; }
+  input[type=text], input[type=number], textarea, select {
+    width: 100%; background: var(--plane); color: var(--ink); border: 1px solid var(--baseline);
+    border-radius: 8px; padding: 8px 10px; font: inherit;
+  }
+  textarea { font-family: var(--mono); font-size: 12.5px; min-height: 130px; resize: vertical; }
+  input:focus, textarea:focus, select:focus { outline: 1px solid var(--s1); }
+  .arm-row { display: grid; grid-template-columns: 1.1fr 1.3fr 34px; gap: 10px; margin-bottom: 8px; align-items: center; }
+  .arm-row button { background: none; border: none; color: var(--ink-3); font-size: 16px; cursor: pointer; padding: 4px; }
+  .arm-row button:hover { color: var(--critical); }
+  .form-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .err { color: var(--critical); font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+
+  /* --- artifacts --- */
+  .art-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .art { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .art .head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; }
+  .art .head .n { font-weight: 600; }
+  .art .head .sub { color: var(--ink-3); font-size: 11.5px; }
+  .art iframe { width: 100%; height: 340px; border: 0; border-top: 1px solid var(--grid); background: #fff; display: block; }
+  .art .nolink { padding: 40px 14px; color: var(--ink-3); text-align: center; border-top: 1px solid var(--grid); }
+
+  .prompt-box { background: var(--plane); border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
+  a { color: var(--s1); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .muted { color: var(--ink-2); }
+  .tiny { color: var(--ink-3); font-size: 11.5px; }
+
+  #tooltip {
+    position: fixed; z-index: 50; pointer-events: none; display: none;
+    background: #101010; border: 1px solid var(--baseline); border-radius: 8px;
+    padding: 8px 11px; font-size: 12px; max-width: 320px; box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+  }
+  #tooltip .t { font-weight: 600; margin-bottom: 4px; }
+  #tooltip .r { display: flex; justify-content: space-between; gap: 16px; color: var(--ink-2); }
+  #tooltip .r b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+  .empty { color: var(--ink-2); padding: 60px 0; text-align: center; }
+  .empty .big { font-size: 30px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>🏁 RaceLab</h1>
+    <span class="tag">same prompt · different models · head-to-head · Fireworks Nexus</span>
+  </div>
+  <div><button class="btn primary" id="btn-new">New experiment</button></div>
+</header>
+<div class="layout">
+  <aside id="sidebar"></aside>
+  <main id="main"><div class="empty"><div class="big">🏁</div>Loading…</div></main>
+</div>
+<div id="tooltip"></div>
+
+<script>
+'use strict';
+// ---------------------------------------------------------------- utilities
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SERIES = ['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)'];
+const armColor = (i) => SERIES[i % SERIES.length];
+
+const fmtDur = (ms) => {
+  if (ms == null) return '—';
+  if (ms < 1000) return Math.round(ms) + 'ms';
+  const s = ms / 1000;
+  return s < 60 ? s.toFixed(1) + 's' : Math.floor(s/60) + 'm' + String(Math.round(s%60)).padStart(2,'0') + 's';
+};
+const fmtNum = (v, d = 0) => v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits: d});
+const fmtTok = (v) => v == null ? '—' : v >= 1000 ? (v/1000).toFixed(1) + 'K' : String(Math.round(v));
+const fmtCost = (v) => v == null ? '—' : '$' + v.toFixed(3);
+const fmtBytes = (b) => b == null ? '—' : b < 1024 ? b + ' B' : b < 1048576 ? (b/1024).toFixed(1) + ' KB' : (b/1048576).toFixed(1) + ' MB';
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '';
+
+async function api(path, opts) {
+  let r;
+  try {
+    r = await fetch(path, opts);
+  } catch (e) {
+    throw new Error("Can't reach the RaceLab server (\"Failed to fetch\"). Make sure `node bin/racelab.mjs serve` is running, and open the dashboard at the http://127.0.0.1:4173 address — not as a local file. Then refresh.");
+  }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || (r.status + ' ' + r.statusText));
+  return body;
+}
+
+// ---------------------------------------------------------------- tooltip
+const tip = $('#tooltip');
+function showTip(html, x, y) {
+  tip.innerHTML = html;
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, innerWidth - w - 10) + 'px';
+  tip.style.top = (y + 16 + h > innerHeight ? y - h - 10 : y + 16) + 'px';
+}
+const hideTip = () => { tip.style.display = 'none'; };
+const tipRow = (k, v) => `<div class="r"><span>${k}</span><b>${v}</b></div>`;
+
+// ---------------------------------------------------------------- sidebar
+let experiments = [];
+async function refreshSidebar() {
+  const data = await api('/api/experiments');
+  experiments = data.experiments;
+  const active = data.active;
+  let html = `<div class="side-title">Experiments</div>`;
+  if (!experiments.length) html += `<div class="tiny" style="padding:2px 4px 8px">None yet — run one.</div>`;
+  for (const e of experiments) {
+    const isCur = state.slug === e.slug && state.ts === e.ts;
+    const live = (active && active.slug === e.slug && active.ts === e.ts) || e.state === 'running';
+    html += `<button class="side-item ${isCur ? 'current' : ''}" data-slug="${esc(e.slug)}" data-ts="${esc(e.ts)}">
+      <span class="n">${esc(e.name)}</span>
+      <span class="m"><span>${fmtDate(e.startedAt)}</span><span>${live ? '<span class="live">● racing</span>' : `${e.arms.length} arms`}</span></span>
+    </button>`;
+  }
+  html += `<div class="side-title">Configs</div><div class="tiny" style="padding:0 4px 6px">Click to load into the builder.</div>`;
+  try {
+    const cfgData = await api('/api/configs');
+    for (const c of cfgData.configs) {
+      if (c.error || !c.config) continue;
+      const armCount = (c.config.arms || []).length;
+      html += `<button class="side-item cfg-item" data-kind="${esc(c.kind)}" data-file="${esc(c.file)}">
+        <span class="n">${esc(c.config.name || c.file)}</span>
+        <span class="m"><span>${armCount} arms · ${esc(c.config.reps || 1)} rep(s)</span><span>${c.kind === 'example' ? 'example' : 'saved'}</span></span>
+      </button>`;
+    }
+  } catch { /* configs optional */ }
+  $('#sidebar').innerHTML = html;
+  $('#sidebar').querySelectorAll('.side-item:not(.cfg-item)').forEach((b) =>
+    b.addEventListener('click', () => showResults(b.dataset.slug, b.dataset.ts)));
+  $('#sidebar').querySelectorAll('.cfg-item').forEach((b) =>
+    b.addEventListener('click', () => loadBuilderFromConfig(b.dataset.kind, b.dataset.file)));
+}
+
+// ---------------------------------------------------------------- state & routing
+const state = { slug: null, ts: null, view: 'empty', poll: null, tick: null };
+
+function stopPolling() {
+  if (state.poll) { clearInterval(state.poll); state.poll = null; }
+  if (state.tick) { clearInterval(state.tick); state.tick = null; }
+}
+
+$('#btn-new').addEventListener('click', () => { stopPolling(); state.view = 'builder'; state.slug = state.ts = null; renderBuilder(null); refreshSidebar(); });
+
+// ---------------------------------------------------------------- builder
+function armRowHtml(arm = {}) {
+  return `<div class="arm-row">
+    <div><input type="text" class="a-label" placeholder="label" value="${esc(arm.label || '')}"></div>
+    <div><input type="text" class="a-model" placeholder="model id, e.g. auto" value="${esc(arm.model || '')}"></div>
+    <button class="a-del" title="remove arm">✕</button>
+  </div>`;
+}
+
+function renderBuilder(config) {
+  const c = config || { name: '', prompt: '', arms: [{label:'Nexus Auto', model:'auto'}, {label:'', model:''}], reps: 1, maxTurns: 40, timeoutSec: 300, mode: 'parallel', permissions: 'bypass' };
+  $('#main').innerHTML = `
+    <div class="card">
+      <h2>New experiment <span class="sub">one prompt, two or more models, isolated workspaces</span></h2>
+      <div class="form-grid">
+        <div class="wide"><label class="f">Experiment name</label><input type="text" id="f-name" value="${esc(c.name)}" placeholder="e.g. analog-clock"></div>
+        <div class="wide"><label class="f">Starting prompt — every arm gets exactly this</label>
+          <textarea id="f-prompt" placeholder="Describe a small, self-contained project the arms must build. Tip: ask for a single index.html so the dashboard can preview it.">${esc(c.prompt)}</textarea></div>
+        <div class="wide"><label class="f">Arms (contenders)</label><div id="f-arms"></div>
+          <button class="btn small" id="f-addarm">+ add arm</button>
+          <span class="tiny" style="margin-left:10px">model ids: <span class="chip model">auto</span> Nexus Auto · <span class="chip model">nexus</span> · <span class="chip model">firerouter</span> · <span class="chip model">opus</span> · <span class="chip model">sonnet</span> · <span class="chip model">haiku</span> · or any Fireworks id your plan includes</span></div>
+        <div><label class="f">Repetitions per arm</label><input type="number" id="f-reps" min="1" max="10" value="${c.reps}"></div>
+        <div><label class="f">Max turns per run</label><input type="number" id="f-turns" min="1" max="200" value="${c.maxTurns}"></div>
+        <div><label class="f">Timeout per run (seconds)</label><input type="number" id="f-timeout" min="30" max="3600" value="${c.timeoutSec}"></div>
+        <div><label class="f">Mode</label><select id="f-mode">
+          <option value="parallel" ${c.mode==='parallel'?'selected':''}>parallel — arms race simultaneously</option>
+          <option value="serial" ${c.mode==='serial'?'selected':''}>serial — one arm at a time</option>
+        </select></div>
+        <div><label class="f">Permissions inside the isolated workspace</label><select id="f-perms">
+          <option value="bypass" ${c.permissions==='bypass'?'selected':''}>bypass (recommended — arms must write files)</option>
+          <option value="acceptEdits" ${c.permissions==='acceptEdits'?'selected':''}>acceptEdits</option>
+          <option value="default" ${c.permissions==='default'?'selected':''}>default (will likely deny writes)</option>
+        </select></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn primary" id="f-run">🏁 Start race</button>
+        <button class="btn" id="f-save">Save config</button>
+        <span class="tiny" style="align-self:center">Arms run <span class="chip model">claude -p</span> in isolated folders under runs/, through your current Nexus routing — only <span class="chip model">--model</span> differs.</span>
+      </div>
+      <div class="err" id="f-err"></div>
+    </div>`;
+
+  const armsBox = $('#f-arms');
+  const addArm = (arm) => {
+    const div = document.createElement('div');
+    div.innerHTML = armRowHtml(arm);
+    div.querySelector('.a-del').addEventListener('click', () => div.remove());
+    armsBox.appendChild(div);
+  };
+  c.arms.forEach(addArm);
+  $('#f-addarm').addEventListener('click', () => addArm({}));
+  if (c.arms.length < 2) addArm({});
+
+  const collect = () => {
+    const arms = [...armsBox.querySelectorAll('.arm-row')].map((row) => ({
+      label: row.querySelector('.a-label').value.trim(),
+      model: row.querySelector('.a-model').value.trim(),
+    })).filter((a) => a.model);
+    return {
+      name: $('#f-name').value.trim() || 'experiment',
+      prompt: $('#f-prompt').value.trim(),
+      arms,
+      reps: +$('#f-reps').value || 1,
+      maxTurns: +$('#f-turns').value || 40,
+      timeoutSec: +$('#f-timeout').value || 300,
+      mode: $('#f-mode').value,
+      permissions: $('#f-perms').value,
+    };
+  };
+
+  $('#f-run').addEventListener('click', async () => {
+    const err = $('#f-err'); err.textContent = '';
+    try {
+      const cfg = collect();
+      const r = await api('/api/run', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ config: cfg }) });
+      showRace(r.slug, r.ts);
+    } catch (e) { err.textContent = e.message; }
+  });
+  $('#f-save').addEventListener('click', async () => {
+    const err = $('#f-err'); err.textContent = '';
+    try {
+      const cfg = collect();
+      const r = await api('/api/configs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ config: cfg }) });
+      err.style.color = 'var(--good)'; err.textContent = `Saved to experiments/${r.file}`; setTimeout(() => { err.textContent=''; err.style.color=''; }, 2500);
+    } catch (e) { err.textContent = e.message; }
+  });
+}
+
+async function loadBuilderFromConfig(kind, file) {
+  const data = await api('/api/configs');
+  const c = data.configs.find((x) => x.kind === kind && x.file === file);
+  if (c && !c.error) { state.view = 'builder'; renderBuilder(c.config); }
+}
+
+// ---------------------------------------------------------------- live race view
+function showRace(slug, ts) {
+  stopPolling();
+  state.slug = slug; state.ts = ts; state.view = 'race';
+  $('#main').innerHTML = `<div class="card"><h2><span class="spinner"></span>Racing…</h2><div class="race-grid" id="race-grid"></div></div>`;
+  refreshSidebar();
+
+  const paint = (exp) => {
+    const status = exp.status;
+    if (!status) return;
+    const grid = $('#race-grid');
+    if (!grid) return; // view changed
+    const armIdx = new Map((exp.experiment.arms || []).map((a, i) => [a.id, i]));
+    grid.innerHTML = Object.values(status.runs).map((r) => {
+      const color = armIdx.has(r.armId) ? SERIES[armIdx.get(r.armId) % SERIES.length] : 'var(--s1)';
+      const start = r.startedAt ? Date.parse(r.startedAt) : null;
+      const clock = (r.state === 'running' && start)
+        ? `<span class="clock" data-start="${start}">${fmtDur(Math.max(Date.now() - start, 0))}</span>`
+        : `<span class="clock">${fmtDur(r.elapsedMs)}</span>`;
+      return `<div class="lane ${r.state}">
+        <div class="top"><span class="name"><span class="arm-dot" style="background:${color}"></span>${esc(r.armLabel)}</span>${clock}</div>
+        <div class="model">${esc(r.modelRequested)}${r.resolvedModel && r.resolvedModel !== r.modelRequested ? ' → ' + esc(r.resolvedModel) : ''}</div>
+        <div class="activity">${esc(r.lastActivity || 'queued')}</div>
+        <div class="meta"><span>${r.state === 'running' ? '<span class="spinner"></span>' : ''}${esc(r.state)}</span>
+          <span>~${fmtTok(r.estTokens)} tok</span><span>${r.turns || 0} turns</span></div>
+      </div>`;
+    }).join('');
+    if (status.state !== 'running') {
+      stopPolling();
+      refreshSidebar();
+      setTimeout(() => showResults(slug, ts), 600);
+    }
+  };
+
+  const pollOnce = async () => {
+    try { paint(await api(`/api/experiments/${slug}/${ts}`)); } catch (e) { console.warn('[racelab] poll failed:', e); }
+  };
+  state.poll = setInterval(pollOnce, 1400);
+  pollOnce();
+  // client-side clock ticking between polls
+  state.tick = setInterval(() => {
+    document.querySelectorAll('.clock[data-start]').forEach((el) => { el.textContent = fmtDur(Date.now() - +el.dataset.start); });
+  }, 100);
+}
+
+// ---------------------------------------------------------------- results view
+async function showResults(slug, ts) {
+  stopPolling();
+  state.slug = slug; state.ts = ts; state.view = 'results';
+  $('#main').innerHTML = `<div class="empty">Loading…</div>`;
+  refreshSidebar();
+  let exp;
+  try { exp = await api(`/api/experiments/${slug}/${ts}`); }
+  catch (e) { $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (exp.status && exp.status.state === 'running') { showRace(slug, ts); return; }
+
+  const arms = exp.experiment.arms || [];
+  const armIdx = new Map(arms.map((a, i) => [a.id, i]));
+  const colorOf = (armId) => armIdx.has(armId) ? SERIES[armIdx.get(armId) % SERIES.length] : 'var(--s1)';
+  const runs = exp.results;
+  const byArm = new Map();
+  for (const r of runs) {
+    if (!byArm.has(r.armId)) byArm.set(r.armId, []);
+    byArm.get(r.armId).push(r);
+  }
+  const med = (xs) => { const v = xs.filter((x) => x != null).sort((a,b)=>a-b); return v.length ? (v.length % 2 ? v[(v.length-1)/2] : (v[v.length/2-1]+v[v.length/2])/2) : null; };
+  const agg = [...byArm.entries()].map(([armId, rs]) => {
+    const ok = rs.filter((r) => r.ok);
+    return { armId, rs, ok,
+      label: rs[0].armLabel, model: rs[0].modelRequested,
+      wall: med(ok.map((r) => r.wallMs)), ttft: med(ok.map((r) => r.ttftMs)),
+      tps: med(ok.map((r) => r.outputTokPerSec)), outTok: med(ok.map((r) => r.outputTokens)),
+      inTok: med(ok.map((r) => r.inputTokens)), cost: med(ok.map((r) => r.totalCostUsd)),
+      files: med(ok.map((r) => r.files?.count ?? 0)), bytes: med(ok.map((r) => r.files?.bytes ?? 0)),
+      models: [...new Set(ok.flatMap((r) => (r.modelsUsed || []).map((m) => m.model)))] };
+  });
+  const okAgg = agg.filter((a) => a.ok.length);
+  const fastest = okAgg.length ? okAgg.reduce((m, a) => a.wall < m.wall ? a : m) : null;
+  const slowest = okAgg.length ? okAgg.reduce((m, a) => a.wall > m.wall ? a : m) : null;
+  const speedup = fastest && slowest && slowest.wall ? (slowest.wall / fastest.wall) : null;
+  const totalCost = runs.reduce((s, r) => s + (r.totalCostUsd || 0), 0);
+  const totalOutTok = runs.reduce((s, r) => s + (r.outputTokens || 0), 0);
+
+  const runLink = (r, p) => `/preview/${r.workspaceRel}/${p}`;
+
+  // ---- stat tiles
+  const tiles = `
+    <div class="tile"><div class="label">Winner (fastest, median)</div>
+      <div class="value">${fastest ? esc(fastest.label) : '—'}</div>
+      <div class="foot">${fastest ? fmtDur(fastest.wall) + ' · ' + (fastest.tps ? fmtNum(fastest.tps,1) + ' out tok/s' : '') : 'no successful runs'}</div></div>
+    <div class="tile"><div class="label">Speed advantage</div>
+      <div class="value">${speedup ? '×' + speedup.toFixed(2) : '—'}</div>
+      <div class="foot">${speedup ? esc(fastest.label) + ' vs ' + esc(slowest.label) : ''}</div></div>
+    <div class="tile"><div class="label">Runs completed</div>
+      <div class="value">${runs.filter((r) => r.ok).length}<span class="muted" style="font-size:15px">/${runs.length}</span></div>
+      <div class="foot">${runs.length} total · ${exp.experiment.reps} rep(s) × ${arms.length} arms</div></div>
+    <div class="tile"><div class="label">Output tokens (all runs)</div>
+      <div class="value">${fmtTok(totalOutTok)}</div>
+      <div class="foot">est. cost ${fmtCost(totalCost)} <span class="tiny">(Anthropic list prices, not Fireworks rates)</span></div></div>`;
+
+  // ---- hbar chart helper (values labeled at tip; rows named beside bars)
+  const hbar = (title, note, rows, fmt, opts = {}) => {
+    const vals = rows.map((r) => r.value).filter((v) => v != null && v > 0);
+    const max = Math.max(...vals, 0);
+    const body = rows.map((r) => {
+      const w = max > 0 && r.value > 0 ? Math.max((r.value / max) * 100, 1.2) : 0;
+      const tipHtml = `<div class="t">${esc(r.label)}</div>` + r.tip.map(tipRow).join('');
+      return `<div class="row">
+        <div class="rowlabel">${esc(r.label)}${r.sub ? `<span class="sub">${esc(r.sub)}</span>` : ''}</div>
+        <div class="track">
+          <div class="bar ${w === 0 ? 'zero' : ''}" style="--bar-color:${r.color}; width:${w}%;"
+               role="img" aria-label="${esc(r.label)}: ${esc(fmt(r.value))}" data-tip="${esc(tipHtml)}"></div>
+          <span class="val" style="--w:${w}%">${fmt(r.value)}</span>
+        </div></div>`;
+    }).join('');
+    return `<div class="card"><h2>${title}<span class="sub">${note}</span></h2>
+      <div class="hbar-chart">${body || '<div class="tiny">No data</div>'}</div></div>`;
+  };
+
+  const chartRows = (key, tipExtra = []) => agg.map((a) => ({
+    label: a.label, sub: a.model, color: colorOf(a.armId), value: a[key],
+    tip: [['median', fmtDur(a[key])], ['runs ok', a.ok.length + '/' + a.rs.length], ...tipExtra.map(([k, f]) => [k, f(a)])],
+  }));
+
+  const charts = [
+    hbar('Wall time', 'lower is better — total headless session time', chartRows('wall'), fmtDur),
+    hbar('Time to first token', 'lower is better — how fast the model starts', chartRows('ttft'), fmtDur),
+    hbar('Output speed', 'higher is better — output tokens per second of API time', chartRows('tps'), (v) => v == null ? '—' : fmtNum(v, 1)),
+    hbar('Output tokens', 'median output tokens produced', chartRows('outTok'), fmtTok),
+    hbar('Est. cost', 'lower is better — Claude Code list-price estimate', chartRows('cost'), fmtCost),
+  ].join('');
+
+  // ---- comparison table (the table view for every chart above)
+  const table = `<div class="card"><h2>Comparison <span class="sub">medians across reps</span></h2>
+    <div class="table-wrap"><table><thead><tr><th>Arm</th><th>Model requested</th><th>Model(s) used</th><th class="num">Runs ok</th>
+    <th class="num">Wall time</th><th class="num">TTFT</th><th class="num">Out tok/s</th><th class="num">Out tok</th>
+    <th class="num">In tok</th><th class="num">Est cost</th><th class="num">Files</th><th class="num">Size</th></tr></thead><tbody>
+    ${agg.map((a) => `<tr>
+      <td><span class="arm-dot" style="background:${colorOf(a.armId)}"></span>${esc(a.label)}${fastest && a.armId === fastest.armId ? ' 🏆' : ''}</td>
+      <td><span class="chip model">${esc(a.model)}</span></td>
+      <td>${a.models.map((m) => `<span class="chip model">${esc(m)}</span>`).join(' ') || '—'}</td>
+      <td class="num">${a.ok.length}/${a.rs.length}</td>
+      <td class="num">${fmtDur(a.wall)}</td><td class="num">${fmtDur(a.ttft)}</td>
+      <td class="num">${a.tps == null ? '—' : fmtNum(a.tps,1)}</td>
+      <td class="num">${fmtTok(a.outTok)}</td><td class="num">${fmtTok(a.inTok)}</td>
+      <td class="num">${fmtCost(a.cost)}</td><td class="num">${fmtNum(a.files)}</td><td class="num">${fmtBytes(a.bytes)}</td>
+    </tr>`).join('')}
+    </tbody></table></div></div>`;
+
+  // ---- per-run table
+  const runsTable = `<div class="card"><h2>Runs <span class="sub">every arm × rep, with links to artifacts</span></h2>
+    <div class="table-wrap"><table><thead><tr><th>Run</th><th>State</th><th>Model(s) used</th><th class="num">Wall</th><th class="num">Turns</th>
+    <th class="num">Out tok</th><th class="num">Speed</th><th class="num">Files</th><th>Preview</th><th>Stream</th></tr></thead><tbody>
+    ${runs.map((r) => `<tr>
+      <td><span class="arm-dot" style="background:${colorOf(r.armId)}"></span>${esc(r.armLabel)} · r${r.rep}</td>
+      <td><span class="chip ${r.ok ? 'ok' : 'fail'}">${esc(r.state)}</span></td>
+      <td>${(r.modelsUsed || []).map((m) => `<span class="chip model">${esc(m.model)}</span>`).join(' ') || '—'}</td>
+      <td class="num">${fmtDur(r.wallMs)}</td><td class="num">${fmtNum(r.numTurns)}</td>
+      <td class="num">${fmtTok(r.outputTokens)}</td><td class="num">${r.speed ? esc(r.speed) : '—'}</td>
+      <td class="num">${fmtNum(r.files?.count ?? 0)}</td>
+      <td>${r.files?.hasIndexHtml ? `<a href="${runLink(r,'index.html')}" target="_blank">open</a>` : '<span class="tiny">—</span>'}</td>
+      <td><a href="/preview/${esc(r.streamRel)}" target="_blank">events</a></td>
+    </tr>`).join('')}
+    </tbody></table></div>
+    ${runs.filter((r) => r.error).map((r) => `<div class="err" style="margin-top:8px">${esc(r.armLabel)} · r${r.rep}: ${esc(r.error)}</div>`).join('')}
+    </div>`;
+
+  // ---- model selection panel — what Nexus Auto actually picked
+  const modelPanel = `<div class="card"><h2>Model selection <span class="sub">per run, from Claude Code's modelUsage — what each slot actually served</span></h2>
+    ${runs.map((r) => {
+      const mus = r.modelsUsed || [];
+      const maxTok = Math.max(...mus.map((m) => m.outputTokens + m.inputTokens), 1);
+      return `<div style="display:grid; grid-template-columns:170px 1fr; gap:12px; align-items:center; padding:6px 0; border-bottom:1px solid var(--grid)">
+        <div class="rowlabel" style="text-align:right"><span class="arm-dot" style="background:${colorOf(r.armId)}"></span>${esc(r.armLabel)} · r${r.rep}
+          <span class="sub tiny" style="display:block">requested: <span class="chip model">${esc(r.modelRequested)}</span></span></div>
+        <div>${mus.length ? mus.map((m) => {
+          const w = Math.min(4 + ((m.outputTokens + m.inputTokens) / maxTok) * 70, 74);
+          return `<div class="track" style="position:relative;height:14px;margin:3px 0">
+            <div class="bar" style="position:absolute;left:0;top:0;height:14px;width:${w}%;border-radius:0 4px 4px 0;background:${colorOf(r.armId)};opacity:${mus.length > 1 ? 0.55 + 0.45 * w / 100 : 1}"></div>
+            <span class="val" style="position:absolute;left:calc(${w}% + 8px);top:0;line-height:14px;font-size:11.5px;color:var(--ink-2)"><span class="chip model">${esc(m.model)}</span> ${fmtTok(m.inputTokens)} in · ${fmtTok(m.outputTokens)} out</span>
+          </div>`;
+        }).join('') : '<span class="tiny">no model usage recorded (failed run)</span>'}</div>
+      </div>`;
+    }).join('')}
+    </div>`;
+
+  // ---- artifacts: side-by-side playable previews
+  const previews = runs.filter((r) => r.files?.hasIndexHtml);
+  const artifacts = `<div class="card"><h2>Artifacts <span class="sub">what each arm built — live, side by side</span></h2>
+    ${previews.length ? `<div class="art-grid">${previews.map((r) => `
+      <div class="art">
+        <div class="head"><div><span class="n"><span class="arm-dot" style="background:${colorOf(r.armId)}"></span>${esc(r.armLabel)} · r${r.rep}</span>
+          <div class="sub">${fmtNum(r.files.count)} files · ${fmtBytes(r.files.bytes)} · built in ${fmtDur(r.wallMs)}</div></div>
+          <a href="${runLink(r,'index.html')}" target="_blank">open ↗</a></div>
+        <iframe src="${runLink(r,'index.html')}" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${esc(r.armLabel)} output"></iframe>
+      </div>`).join('')}</div>`
+      : `<div class="tiny">No arm produced an index.html to preview. Check the runs table for file lists.</div>`}
+    </div>`;
+
+  $('#main').innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:14px">
+      <h2 style="margin:0;font-size:18px">“${esc(exp.experiment.name)}”</h2>
+      <span class="tiny">${fmtDate(exp.experiment.startedAt)} · mode ${esc(exp.experiment.mode)} · ${esc(exp.experiment.reps)} rep(s)</span>
+    </div>
+    <div class="tiles">${tiles}</div>
+    <div class="card"><h2>Starting prompt</h2><div class="prompt-box">${esc(exp.experiment.prompt)}</div></div>
+    ${table}
+    ${charts}
+    ${modelPanel}
+    ${artifacts}
+    ${runsTable}`;
+
+  // bar tooltips
+  document.querySelectorAll('[data-tip]').forEach((el) => {
+    el.addEventListener('mousemove', (e) => showTip(el.dataset.tip, e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+// ---------------------------------------------------------------- boot
+(async function boot() {
+  try {
+    await refreshSidebar();
+    // if an experiment is racing right now (started from CLI or a reload), jump to it
+    const act = await api('/api/active');
+    if (act.active) showRace(act.active.slug, act.active.ts);
+    else {
+      const data = await api('/api/configs');
+      state.view = 'builder';
+      renderBuilder(data.configs.find((c) => c.kind === 'example')?.config || null);
+    }
+    setInterval(refreshSidebar, 8000);
+  } catch (e) {
+    $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+})();
+</script>
+</body>
+</html>

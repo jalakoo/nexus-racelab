@@ -1,0 +1,13 @@
+{
+  "name": "analog-clock",
+  "prompt": "Create exactly one file: index.html. It must be a fully self-contained analog clock (no external assets, no CDN, no build step). Requirements: a beautifully designed clock face with hour/minute/second hands, smooth second hand movement, today's date displayed somewhere on the face, and a dark elegant theme. Quality of visual polish matters. Do not create any other files. Do not open a browser or run any commands to test it — just write the file and finish. When done, reply with one sentence describing your design choices.",
+  "arms": [
+    { "id": "nexus-auto", "label": "Nexus Auto", "model": "auto" },
+    { "id": "sonnet", "label": "Claude Sonnet 5.5", "model": "sonnet" }
+  ],
+  "reps": 1,
+  "maxTurns": 40,
+  "timeoutSec": 240,
+  "mode": "parallel",
+  "permissions": "bypass"
+}

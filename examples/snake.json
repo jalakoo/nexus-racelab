@@ -1,0 +1,14 @@
+{
+  "name": "snake-game",
+  "prompt": "Create exactly one file: index.html. It must be a fully self-contained, polished Snake game (no external assets, no CDN, no build step). Requirements: arrow keys and WASD control, food spawning, growing snake, score + high score (localStorage), increasing speed, pause with Space, game-over screen with restart, and a neon arcade visual style. Do not open a browser or run any commands to test it — just write the file and finish. When done, reply with one sentence describing your implementation.",
+  "arms": [
+    { "id": "nexus-auto", "label": "Nexus Auto", "model": "auto" },
+    { "id": "haiku", "label": "Claude Haiku 5.5", "model": "haiku" },
+    { "id": "sonnet", "label": "Claude Sonnet 5.5", "model": "sonnet" }
+  ],
+  "reps": 1,
+  "maxTurns": 50,
+  "timeoutSec": 300,
+  "mode": "parallel",
+  "permissions": "bypass"
+}
